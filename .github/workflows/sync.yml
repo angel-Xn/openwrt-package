@@ -1,0 +1,56 @@
+#
+# 自动同步上游 281677160/openwrt-package（Lede 分支）
+# 每 2 天定时 + 手动触发；本地提交（如 i18n 修复）通过 merge 保留
+#
+
+name: 同步上游源码
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '20 11 */2 * *'
+
+permissions:
+  contents: write
+
+env:
+  TZ: Asia/Shanghai
+
+jobs:
+  sync:
+    runs-on: ubuntu-22.04
+    name: merge upstream Lede
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: Lede
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Merge upstream
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/281677160/openwrt-package.git
+          git fetch upstream Lede
+          if git merge-base --is-ancestor upstream/Lede HEAD; then
+            echo "已是最新，无需同步"
+            exit 0
+          fi
+          if ! git merge upstream/Lede -m "同步源码于$(TZ=Asia/Shanghai date +%Y年%m月%d号-%H点%M分)"; then
+            echo "::error::与上游合并存在冲突，需人工处理"
+            git merge --abort
+            exit 1
+          fi
+          git push origin HEAD:Lede
+
+      - name: Delete workflow runs
+        if: always()
+        continue-on-error: true
+        uses: Mattraks/delete-workflow-runs@main
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          retain_days: 7
+          keep_minimum_runs: 3
